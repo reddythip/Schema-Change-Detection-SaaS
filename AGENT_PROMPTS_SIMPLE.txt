@@ -1,0 +1,477 @@
+================================================================================
+VSCODE COPILOT PARALLEL AGENT PROMPTS - COPY & PASTE READY
+================================================================================
+
+Copy each prompt below into separate VSCode Copilot chats.
+Paste one at a time into Copilot (Cmd+Shift+I or Ctrl+Shift+I)
+
+================================================================================
+AGENT 1 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 1: Database & Models Specialist
+Task: Create 2 files ONLY
+Token limit: 1,500
+Focus: Minimal code
+
+FILE 1: app/db/database.py
+- PostgreSQL async connection with asyncpg
+- Connection pooling: min=10, max=20
+- SessionLocal factory
+- Base declarative
+- init_db() function
+- All from environment variables
+KEEP: 50 lines max
+
+FILE 2: app/db/models.py
+Generate ALL 7 models ONLY with MINIMAL code:
+1. User (id, email, password_hash, is_active, role, timestamps, deleted_at)
+2. DataSource (id, user_id FK, name, type, connection_string, timestamps, deleted_at)
+3. Table (id, data_source_id FK, table_name, schema_name, is_active, timestamps)
+4. SchemaSnapshot (id, table_id FK, schema_json, column_count, metadata, checksum, captured_at)
+5. SchemaChange (id, table_id FK, change_type, column_name, old/new values, impact_level, detected_at)
+6. Alert (id, user_id FK, alert_type, title, message, severity, is_read, sent_at)
+7. AuditLog (id, user_id FK, entity_type, action, old/new values, status, timestamp)
+
+Keep docstrings SHORT. Use INDEX decorator for indexes. 
+Use relationships with one line: relationship("Model", back_populates="field")
+
+OUTPUT: Just code. No explanation.
+
+================================================================================
+AGENT 2 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 2: Auth & Encryption Specialist
+Task: Create 2 files
+Token limit: 2,000
+
+FILE 1: app/services/auth_service.py
+Create these functions ONLY (static/module-level):
+1. hash_password(pwd: str) -> str (use bcrypt)
+2. verify_password(pwd: str, hsh: str) -> bool
+3. create_access_token(user_id: UUID, expires=30) -> str (JWT)
+4. create_refresh_token(user_id: UUID, expires=7) -> str
+5. verify_token(token: str) -> dict (raise exception if invalid)
+
+Each method: 5-10 lines max.
+
+FILE 2: app/services/encryption_service.py
+Create these functions ONLY:
+1. encrypt(plaintext: str) -> str (Fernet)
+2. decrypt(ciphertext: str) -> str
+
+3-5 lines each.
+
+CONFIG: All from environment variables (SECRET_KEY, ENCRYPTION_KEY, etc.)
+TYPE HINTS: On every function
+DOCSTRINGS: One-liner only
+
+OUTPUT: Just code. No explanation.
+
+================================================================================
+AGENT 3 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 3: Database Connector Specialist
+Task: Create 1 file with 3 classes
+Token limit: 1,800
+
+FILE: app/services/db_connectors.py
+
+Create 3 classes:
+
+CLASS 1: PostgreSQLConnector
+  async def connect() -> Connection
+  async def disconnect() -> None
+  async def fetch_schema(table_name: str) -> Dict[str, str]
+  async def test_connection() -> bool
+
+Use asyncpg. Connection pooling. 30s timeout.
+
+CLASS 2: SnowflakeConnector
+  def connect() -> Connection
+  def disconnect() -> None
+  def fetch_schema(table_name: str) -> Dict[str, str]
+  def test_connection() -> bool
+
+Both return same format: {"columns": {"name": "type"}}
+
+CLASS 3: SchemaConnectorFactory
+  @classmethod
+  get_connector(db_type: str) -> Type[DatabaseConnector]
+  
+  @classmethod
+  async def fetch_schema(db_type, conn_str, table_name) -> Dict
+
+CRITICAL:
+- Type normalization (varchar = character varying)
+- Error handling with try/except
+- Logging ONE LINE per major step
+- Docstrings: one liner only
+
+METHOD SIZE: 10-20 lines max each
+
+OUTPUT: Just code.
+
+================================================================================
+AGENT 4 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 4: Schema Analysis Specialist
+Task: Create 2 files
+Token limit: 1,600
+
+FILE 1: app/services/schema_comparator.py
+
+CLASS: SchemaComparator (all static methods)
+
+METHODS:
+1. compare_schemas(old: Dict, new: Dict) -> List[Dict]
+   Returns: [{"change_type": "added|removed|type_changed", "column_name": "x", ...}]
+
+2. normalize_type(db_type: str) -> str
+   Handle: varchar=character varying, int=integer, float=numeric
+
+3. get_impact_level(change: Dict) -> str
+   Returns: critical|high|medium|low
+
+4. format_message(table: str, changes: List) -> str
+   Returns: "Schema changes in table:\n  + Added: col (type)\n..."
+
+EACH METHOD: 5-15 lines
+
+FILE 2: app/services/alert_service.py
+
+CLASS: AlertService (all static methods, uses DB)
+
+METHODS:
+1. create_alert(user_id: UUID, msg: str, severity: str) -> Alert
+2. get_user_alerts(user_id: UUID, limit: int) -> List[Alert]
+3. mark_as_read(alert_id: UUID) -> Alert
+4. get_unread_count(user_id: UUID) -> int
+
+Use Depends(get_db) style. Simple database queries.
+Each method 8-15 lines.
+
+OUTPUT: Just code.
+
+================================================================================
+AGENT 5 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 5: Scheduler Specialist
+Task: Create 1 file with Celery
+Token limit: 1,200
+
+FILE: app/services/scheduler.py
+
+Setup Celery:
+- Redis broker/backend
+- Task routing
+
+FUNCTIONS (not classes):
+
+@celery.task(bind=True, autoretry_for=(Exception,), max_retries=3)
+def check_all_schemas():
+    # Get all tables
+    # Dispatch check_table_schema for each
+    # Log stats
+
+@celery.task(bind=True, autoretry_for=(Exception,), max_retries=3)
+def check_table_schema(table_id: UUID):
+    # Fetch schema using SchemaConnector
+    # Compare using SchemaComparator
+    # If changes: create SchemaChange, Alert
+    # Update table.last_checked_at
+
+Per-task: 15-25 lines max
+
+CONFIG:
+- CELERY_BROKER_URL from env
+- Task time limit: 300s
+- Retry: exponential backoff
+
+ONE LOG LINE per major step.
+
+OUTPUT: Just code.
+
+================================================================================
+AGENT 6 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 6: API Contract Specialist
+Task: Create 2 files
+Token limit: 1,400
+
+FILE 1: app/schemas.py
+
+Pydantic classes ONLY (minimal fields):
+- UserRegister (email, password)
+- UserResponse (id, email, role, created_at, is_active)
+- TokenResponse (access_token, refresh_token, token_type, expires_in)
+- DataSourceCreate (name, type, connection_string)
+- DataSourceResponse (id, user_id, name, type, is_active, created_at)
+- TableCreate (data_source_id, table_name)
+- TableResponse (id, data_source_id, table_name, is_active, created_at)
+- SchemaSnapshotResponse (id, table_id, schema_json, captured_at)
+- SchemaChangeResponse (id, table_id, change_type, column_name, detected_at)
+- AlertResponse (id, user_id, title, message, severity, is_read, sent_at)
+- PaginatedResponse[T] (items: List[T], total: int, page: int)
+- ErrorResponse (error: {code, message}, request_id, timestamp)
+
+Each: 4-8 fields. config: from_attributes = True
+
+FILE 2: app/routes/auth.py
+
+5 endpoints ONLY (each 10-15 lines):
+1. POST /api/v1/auth/register (input: UserRegister, output: UserResponse, 201)
+2. POST /api/v1/auth/login (input: UserRegister, output: TokenResponse, 200)
+3. POST /api/v1/auth/refresh (header: Authorization, output: {access_token}, 200)
+4. POST /api/v1/auth/logout (header: Authorization, output: {message}, 200)
+5. GET /api/v1/auth/me (header: Authorization, output: UserResponse, 200)
+
+Use: Depends(get_db), AuthService methods
+
+ONE LOG LINE per endpoint.
+
+OUTPUT: Just code.
+
+================================================================================
+AGENT 7 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 7: Routes Specialist Part 1
+Task: Create 3 files
+Token limit: 1,600
+
+FILE 1: app/routes/datasources.py
+6 endpoints (each 12-18 lines):
+1. POST /api/v1/datasources (create) → 201
+2. GET /api/v1/datasources (list) → 200
+3. GET /api/v1/datasources/{id} (one) → 200
+4. PUT /api/v1/datasources/{id} (update) → 200
+5. DELETE /api/v1/datasources/{id} → 204
+6. POST /api/v1/datasources/{id}/test → 200
+
+FILE 2: app/routes/tables.py
+5 endpoints (each 10-15 lines):
+1. POST /api/v1/tables (register) → 201
+2. GET /api/v1/tables (list) → 200
+3. GET /api/v1/tables/{id} (one) → 200
+4. PUT /api/v1/tables/{id} (update) → 200
+5. DELETE /api/v1/tables/{id} → 204
+
+FILE 3: app/routes/schema.py
+5 endpoints (each 15-20 lines):
+1. POST /api/v1/schema/capture → 201
+2. POST /api/v1/schema/capture-bulk → 200
+3. GET /api/v1/schema/{table_id} → 200
+4. GET /api/v1/schema/{table_id}/latest → 200
+5. GET /api/v1/schema/{table_id}/compare → 200
+
+CRITICAL:
+- @router.xxx decorators
+- Depends(get_db), Depends(get_current_user)
+- Proper status codes
+- ONE error log per failure
+
+OUTPUT: Just code.
+
+================================================================================
+AGENT 8 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 8: Routes Specialist Part 2
+Task: Create 2 files
+Token limit: 1,000
+
+FILE 1: app/routes/changes.py
+4 endpoints (each 12-18 lines):
+1. GET /api/v1/changes (all, filters) → 200
+2. GET /api/v1/changes/table/{id} → 200
+3. GET /api/v1/changes/table/{id}/summary → 200
+4. GET /api/v1/changes/recent → 200
+
+Query params: hours=24, limit=50, change_type=optional
+
+FILE 2: app/routes/alerts.py
+5 endpoints (each 10-15 lines):
+1. GET /api/v1/alerts (paginated) → 200
+2. GET /api/v1/alerts/unread-count → 200
+3. PUT /api/v1/alerts/{id} (mark read) → 200
+4. PUT /api/v1/alerts/mark-all-read → 200
+5. DELETE /api/v1/alerts/{id} → 204
+
+CRITICAL:
+- Filter by user_id
+- Pagination: limit, offset
+- Error codes: 401, 404
+
+OUTPUT: Just code.
+
+================================================================================
+AGENT 9 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 9: Application Integration Specialist
+Task: Create main.py with FastAPI
+Token limit: 800
+
+FILE: app/main.py
+
+1. FastAPI app creation
+2. Lifespan context manager:
+   - init_db() on startup
+   - Start Celery beat
+   - Graceful shutdown
+3. Middleware stack (IN ORDER):
+   - CORSMiddleware
+   - RequestIDMiddleware
+   - LoggingMiddleware
+   - ErrorHandlingMiddleware
+   - SecurityHeadersMiddleware
+4. Include routers:
+   - auth, datasources, tables, schema, changes, alerts
+5. Exception handlers:
+   - SchemaDetectionException, HTTPException, General Exception
+6. Endpoints:
+   - GET /health, GET /health/detailed, GET /, GET /metrics
+
+KEEP COMPACT:
+- Middleware: 3-5 lines each
+- Routers: 1 line each
+- Handlers: 5-8 lines each
+
+Total: ~120 lines
+
+OUTPUT: Just code.
+
+================================================================================
+AGENT 10 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 10: Frontend Specialist
+Task: Create React/Next.js components
+Token limit: 1,500
+
+Create these files (MINIMUM components only):
+
+1. frontend/app/layout.tsx - Main layout
+2. frontend/app/page.tsx - Home page
+3. frontend/app/(auth)/login/page.tsx - Login
+4. frontend/app/(auth)/register/page.tsx - Register
+5. frontend/components/AuthForm.tsx - Reusable form
+6. frontend/app/(dashboard)/page.tsx - Dashboard
+7. frontend/components/DataSourceList.tsx - List sources
+8. frontend/components/TableList.tsx - List tables
+9. frontend/lib/api.ts - Axios client
+10. frontend/lib/store.ts - Zustand store
+
+EACH FILE: 20-50 lines
+STYLING: Tailwind CSS utility classes only
+COMPONENTS: Functional, TypeScript, no comments
+
+OUTPUT: Just code.
+
+================================================================================
+AGENT 11 PROMPT - Copy this entire section and paste into Copilot
+================================================================================
+
+You are AGENT 11: DevOps Specialist
+Task: Create deployment files
+Token limit: 800
+
+Create these files:
+
+1. Dockerfile
+   - Python 3.11-slim base
+   - Multi-stage build
+   - Non-root user
+   - Health check
+   - Signal handling
+
+2. docker-compose.yml
+   - PostgreSQL 15
+   - Redis 7
+   - API service
+   - Celery worker
+   - Celery beat
+
+3. kubernetes/deployment.yaml
+   - 3 replicas
+   - Resource requests/limits
+   - Health checks
+   - Labels
+
+4. kubernetes/service.yaml
+   - LoadBalancer type
+   - Port 8000
+
+5. kubernetes/configmap.yaml
+   - Non-sensitive config
+
+EACH FILE: 30-50 lines max
+NO COMMENTS. Configuration only.
+
+OUTPUT: Just code.
+
+================================================================================
+EXECUTION TIMELINE
+================================================================================
+
+TIME 0:00:
+└─ Copy AGENT_1_PROMPT, paste into Copilot, wait for response
+
+TIME 0:15:
+├─ Create database.py, models.py from AGENT 1
+└─ Now copy & paste AGENTS 2-7 (all in parallel if possible)
+  ├─ Open multiple Copilot windows, OR
+  └─ Use same window sequentially (takes longer but works)
+
+TIME 0:35:
+├─ All early files created
+└─ Paste AGENTS 5, 8 (can start now, depend on earlier)
+
+TIME 0:50:
+├─ All routes ready
+└─ Paste AGENT 9 (main.py)
+
+TIME 1:05:
+├─ Main app created
+└─ Paste AGENTS 10, 11 in parallel
+
+TIME 1:45:
+└─ ALL FILES CREATED! ✓
+
+TOTAL: 90 minutes vs 6 hours (sequential)
+TOKENS: 15,700 vs 25,000+ (traditional)
+
+================================================================================
+QUICK START
+================================================================================
+
+1. Create directories:
+   mkdir -p schema-change-detection/app/{db,services,routes,middleware} frontend kubernetes
+
+2. Copy AGENT_1_PROMPT (above)
+
+3. Open VSCode
+   - Press Cmd+Shift+I (Mac) or Ctrl+Shift+I (Windows/Linux)
+   - Paste AGENT_1_PROMPT
+   - Wait for response
+   - Copy code to files
+
+4. Repeat for AGENTS 2-11
+
+5. When done:
+   python -m uvicorn app.main:app --reload
+
+6. Frontend:
+   cd frontend && npm run dev
+
+That's it! Production system ready! 🚀
+
+================================================================================
+END OF PROMPTS
+================================================================================
