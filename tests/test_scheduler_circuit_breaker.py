@@ -10,13 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.services import scheduler
-from app.services.scheduler import (
-    _CIRCUIT_OPEN_THRESHOLD,
-    _is_circuit_open,
-    _record_failure,
-    _reset_circuit,
-    run_table_schema_check,
-)
+from app.services.scheduler import run_table_schema_check
 
 
 @pytest.fixture(autouse=True)
@@ -28,32 +22,32 @@ def _clean_counters() -> Any:
 
 class TestCircuitHelpers:
     def test_closed_by_default(self) -> None:
-        assert _is_circuit_open("ds-1") is False
+        assert scheduler._is_circuit_open("ds-1") is False
 
     def test_stays_closed_below_threshold(self) -> None:
-        for _ in range(_CIRCUIT_OPEN_THRESHOLD - 1):
-            _record_failure("ds-1")
-        assert _is_circuit_open("ds-1") is False
+        for _ in range(scheduler._CIRCUIT_OPEN_THRESHOLD - 1):
+            scheduler._record_failure("ds-1")
+        assert scheduler._is_circuit_open("ds-1") is False
 
     def test_opens_at_threshold(self) -> None:
-        for _ in range(_CIRCUIT_OPEN_THRESHOLD):
-            _record_failure("ds-1")
-        assert _is_circuit_open("ds-1") is True
+        for _ in range(scheduler._CIRCUIT_OPEN_THRESHOLD):
+            scheduler._record_failure("ds-1")
+        assert scheduler._is_circuit_open("ds-1") is True
 
     def test_counters_are_per_source(self) -> None:
-        for _ in range(_CIRCUIT_OPEN_THRESHOLD):
-            _record_failure("ds-1")
-        assert _is_circuit_open("ds-2") is False
+        for _ in range(scheduler._CIRCUIT_OPEN_THRESHOLD):
+            scheduler._record_failure("ds-1")
+        assert scheduler._is_circuit_open("ds-2") is False
 
     def test_reset_closes_circuit(self) -> None:
-        for _ in range(_CIRCUIT_OPEN_THRESHOLD):
-            _record_failure("ds-1")
-        _reset_circuit("ds-1")
-        assert _is_circuit_open("ds-1") is False
+        for _ in range(scheduler._CIRCUIT_OPEN_THRESHOLD):
+            scheduler._record_failure("ds-1")
+        scheduler._reset_circuit("ds-1")
+        assert scheduler._is_circuit_open("ds-1") is False
         assert "ds-1" not in scheduler._failure_counters
 
     def test_reset_unknown_source_is_noop(self) -> None:
-        _reset_circuit("never-seen")
+        scheduler._reset_circuit("never-seen")
 
 
 def _patch_check_deps(
@@ -99,8 +93,8 @@ def _make_table_and_ds() -> tuple[Any, Any]:
 async def test_open_circuit_skips_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
     table, ds = _make_table_and_ds()
     mocks = _patch_check_deps(monkeypatch, table, ds)
-    for _ in range(_CIRCUIT_OPEN_THRESHOLD):
-        _record_failure(str(ds.id))
+    for _ in range(scheduler._CIRCUIT_OPEN_THRESHOLD):
+        scheduler._record_failure(str(ds.id))
 
     assert await run_table_schema_check(str(table.id)) == 0
     mocks.fetch.assert_not_called()
@@ -128,8 +122,8 @@ async def test_success_resets_failure_counter(monkeypatch: pytest.MonkeyPatch) -
     table, ds = _make_table_and_ds()
     mocks = _patch_check_deps(monkeypatch, table, ds)
     mocks.fetch.return_value = {"id": {"type": "int", "nullable": False}}
-    for _ in range(_CIRCUIT_OPEN_THRESHOLD - 1):
-        _record_failure(str(ds.id))
+    for _ in range(scheduler._CIRCUIT_OPEN_THRESHOLD - 1):
+        scheduler._record_failure(str(ds.id))
 
     assert await run_table_schema_check(str(table.id)) == 0
 
