@@ -6,16 +6,24 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-    JSON, Boolean, DateTime, Enum, ForeignKey,
-    Index, Integer, String, Text, func,
+    JSON,
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
 
-
 # ── Enumerations ────────────────────────────────────────────────────────────
+
 
 class UserRole(str, enum.Enum):
     admin = "admin"
@@ -75,22 +83,39 @@ class AuditStatus(str, enum.Enum):
 
 # ── Models ──────────────────────────────────────────────────────────────────
 
+
 class User(Base):
     """Application user account."""
 
     __tablename__ = "users"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    email: Mapped[str] = mapped_column(
+        String(255), unique=True, index=True, nullable=False
+    )
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    role: Mapped[UserRole] = mapped_column(Enum(UserRole), default=UserRole.user, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    role: Mapped[UserRole] = mapped_column(
+        Enum(UserRole), default=UserRole.user, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
-    data_sources: Mapped[list[DataSource]] = relationship(back_populates="user", cascade="all, delete-orphan")
-    alerts: Mapped[list[Alert]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    data_sources: Mapped[list[DataSource]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    alerts: Mapped[list[Alert]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"User(id={self.id}, email={self.email!r})"
@@ -105,21 +130,41 @@ class DataSource(Base):
         Index("ix_ds_user_active", "user_id", "is_active"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     name: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     type: Mapped[DataSourceType] = mapped_column(Enum(DataSourceType), nullable=False)
-    connection_string: Mapped[str] = mapped_column(Text, nullable=False)  # stored encrypted
-    connection_params: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    connection_string: Mapped[str] = mapped_column(
+        Text, nullable=False
+    )  # stored encrypted
+    connection_params: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON, nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    last_connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    connection_status: Mapped[ConnectionStatus] = mapped_column(Enum(ConnectionStatus), default=ConnectionStatus.testing)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_connected_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    connection_status: Mapped[ConnectionStatus] = mapped_column(
+        Enum(ConnectionStatus), default=ConnectionStatus.testing
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     user: Mapped[User] = relationship(back_populates="data_sources")
-    tables: Mapped[list[Table]] = relationship(back_populates="data_source", cascade="all, delete-orphan")
+    tables: Mapped[list[Table]] = relationship(
+        back_populates="data_source", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"DataSource(id={self.id}, name={self.name!r})"
@@ -134,21 +179,39 @@ class Table(Base):
         Index("ix_table_checked_active", "last_checked_at", "is_active"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    data_source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="CASCADE"), index=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    data_source_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("data_sources.id", ondelete="CASCADE"),
+        index=True,
+    )
     table_name: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     schema_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True, nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=True
+    )
     check_interval: Mapped[int] = mapped_column(Integer, default=3600)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     data_source: Mapped[DataSource] = relationship(back_populates="tables")
-    snapshots: Mapped[list[SchemaSnapshot]] = relationship(back_populates="table", cascade="all, delete-orphan")
-    changes: Mapped[list[SchemaChange]] = relationship(back_populates="table", cascade="all, delete-orphan")
+    snapshots: Mapped[list[SchemaSnapshot]] = relationship(
+        back_populates="table", cascade="all, delete-orphan"
+    )
+    changes: Mapped[list[SchemaChange]] = relationship(
+        back_populates="table", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"Table(id={self.id}, table_name={self.table_name!r})"
@@ -163,14 +226,24 @@ class SchemaSnapshot(Base):
         Index("ix_snap_captured", "captured_at"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    table_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tables.id", ondelete="CASCADE"), index=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tables.id", ondelete="CASCADE"), index=True
+    )
     schema_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     column_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    metadata_json: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSON, nullable=True)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(
+        "metadata", JSON, nullable=True
+    )
     checksum: Mapped[str] = mapped_column(String(255), nullable=False)
-    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
     table: Mapped[Table] = relationship(back_populates="snapshots")
 
@@ -187,17 +260,27 @@ class SchemaChange(Base):
         Index("ix_change_impact_detected", "impact_level", "detected_at"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    table_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tables.id", ondelete="CASCADE"), index=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    table_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tables.id", ondelete="CASCADE"), index=True
+    )
     change_type: Mapped[ChangeType] = mapped_column(Enum(ChangeType), nullable=False)
     column_name: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     old_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
     new_value: Mapped[str | None] = mapped_column(String(255), nullable=True)
     old_nullable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     new_nullable: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    impact_level: Mapped[ImpactLevel] = mapped_column(Enum(ImpactLevel), default=ImpactLevel.low)
-    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    impact_level: Mapped[ImpactLevel] = mapped_column(
+        Enum(ImpactLevel), default=ImpactLevel.low
+    )
+    detected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
     table: Mapped[Table] = relationship(back_populates="changes")
 
@@ -215,17 +298,31 @@ class Alert(Base):
         Index("ix_alert_read_sent", "is_read", "sent_at"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    schema_change_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("schema_changes.id", ondelete="SET NULL"), nullable=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    schema_change_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("schema_changes.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     alert_type: Mapped[AlertType] = mapped_column(Enum(AlertType), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     severity: Mapped[Severity] = mapped_column(Enum(Severity), default=Severity.info)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
-    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    sent_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
     user: Mapped[User] = relationship(back_populates="alerts")
     change: Mapped[SchemaChange | None] = relationship()
@@ -243,8 +340,12 @@ class AuditLog(Base):
         Index("ix_audit_entity", "entity_type", "entity_id"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     entity_type: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     action: Mapped[AuditAction] = mapped_column(Enum(AuditAction), nullable=False)
@@ -254,7 +355,9 @@ class AuditLog(Base):
     user_agent: Mapped[str] = mapped_column(String(500), nullable=False)
     status: Mapped[AuditStatus] = mapped_column(Enum(AuditStatus), nullable=False)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    timestamp: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
 
     def __repr__(self) -> str:
         return f"AuditLog(id={self.id}, action={self.action.value}, entity={self.entity_type!r})"

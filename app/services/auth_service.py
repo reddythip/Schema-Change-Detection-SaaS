@@ -10,13 +10,19 @@ from passlib.context import CryptContext  # type: ignore[import-untyped]
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AuthenticationError, ResourceConflictError, ValidationError
+from app.core.exceptions import (
+    AuthenticationError,
+    ResourceConflictError,
+    ValidationError,
+)
 from app.core.settings import get_settings
 from app.db.models import User
 
 logger = logging.getLogger(__name__)
 _s = get_settings()
-_pwd = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=_s.bcrypt_rounds)
+_pwd = CryptContext(
+    schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=_s.bcrypt_rounds
+)
 
 
 def hash_password(pwd: str) -> str:
@@ -29,16 +35,28 @@ def verify_password(pwd: str, hsh: str) -> bool:
     return _pwd.verify(pwd, hsh)
 
 
-def create_access_token(user_id: UUID, expires: int = _s.access_token_expire_minutes) -> str:
+def create_access_token(
+    user_id: UUID, expires: int = _s.access_token_expire_minutes
+) -> str:
     """Generate a signed JWT access token."""
     exp = datetime.now(timezone.utc) + timedelta(minutes=expires)
-    return jwt.encode({"sub": str(user_id), "type": "access", "exp": exp}, _s.secret_key, algorithm=_s.jwt_algorithm)
+    return jwt.encode(
+        {"sub": str(user_id), "type": "access", "exp": exp},
+        _s.secret_key,
+        algorithm=_s.jwt_algorithm,
+    )
 
 
-def create_refresh_token(user_id: UUID, expires: int = _s.refresh_token_expire_days) -> str:
+def create_refresh_token(
+    user_id: UUID, expires: int = _s.refresh_token_expire_days
+) -> str:
     """Generate a signed JWT refresh token (longer-lived)."""
     exp = datetime.now(timezone.utc) + timedelta(days=expires)
-    return jwt.encode({"sub": str(user_id), "type": "refresh", "exp": exp}, _s.secret_key, algorithm=_s.jwt_algorithm)
+    return jwt.encode(
+        {"sub": str(user_id), "type": "refresh", "exp": exp},
+        _s.secret_key,
+        algorithm=_s.jwt_algorithm,
+    )
 
 
 def verify_token(token: str) -> dict[str, Any]:
@@ -80,7 +98,9 @@ class AuthService:
     @staticmethod
     async def authenticate(db: AsyncSession, email: str, password: str) -> User:
         """Return the user if credentials are valid; raise AuthenticationError otherwise."""
-        user: User | None = await db.scalar(select(User).where(User.email == email, User.deleted_at.is_(None)))
+        user: User | None = await db.scalar(
+            select(User).where(User.email == email, User.deleted_at.is_(None))
+        )
         if not user or not verify_password(password, user.password_hash):
             raise AuthenticationError("Invalid credentials")
         if not user.is_active:

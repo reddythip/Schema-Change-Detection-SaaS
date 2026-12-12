@@ -37,6 +37,7 @@ def _normalise(db_type: str) -> str:
 
 # ── Abstract base ────────────────────────────────────────────────────────────
 
+
 class DatabaseConnector(ABC):
     """Abstract interface every connector must implement."""
 
@@ -59,12 +60,14 @@ class DatabaseConnector(ABC):
 
 # ── PostgreSQL connector ──────────────────────────────────────────────────────
 
+
 class PostgreSQLConnector(DatabaseConnector):
     """Async PostgreSQL connector using asyncpg with connection pooling."""
 
     async def connect(self) -> None:
         """Create an asyncpg connection pool."""
         import asyncpg  # type: ignore[import]
+
         self._conn = await asyncpg.create_pool(  # type: ignore[attr-defined]
             self.connection_string,
             min_size=2,
@@ -85,7 +88,9 @@ class PostgreSQLConnector(DatabaseConnector):
             await self.connect()
         # Handle optional schema prefix
         parts = table_name.split(".", 1)
-        schema, table = (parts[0], parts[1]) if len(parts) == 2 else ("public", parts[0])
+        schema, table = (
+            (parts[0], parts[1]) if len(parts) == 2 else ("public", parts[0])
+        )
         query = """
             SELECT column_name, data_type
             FROM information_schema.columns
@@ -95,7 +100,10 @@ class PostgreSQLConnector(DatabaseConnector):
         rows = await self._conn.fetch(query, schema, table)
         if not rows:
             from app.core.exceptions import ResourceNotFoundError
-            raise ResourceNotFoundError(f"Table '{table_name}' not found or has no columns")
+
+            raise ResourceNotFoundError(
+                f"Table '{table_name}' not found or has no columns"
+            )
         result = {row["column_name"]: _normalise(row["data_type"]) for row in rows}
         logger.info("Fetched schema for %s (%d cols)", table_name, len(result))
         return result
@@ -115,14 +123,17 @@ class PostgreSQLConnector(DatabaseConnector):
 
 # ── Snowflake connector ───────────────────────────────────────────────────────
 
+
 class SnowflakeConnector(DatabaseConnector):
     """Synchronous Snowflake connector (wrapped for async compatibility)."""
 
     async def connect(self) -> None:
         """Create a Snowflake connection from a DSN-style connection string."""
-        import snowflake.connector as sf  # type: ignore[import]
         # Expected format: snowflake://user:pass@account/database?warehouse=WH&schema=PUBLIC
-        from urllib.parse import urlparse, parse_qs
+        from urllib.parse import parse_qs, urlparse
+
+        import snowflake.connector as sf  # type: ignore[import]
+
         p = urlparse(self.connection_string)
         qs = parse_qs(p.query)
         self._conn = sf.connect(  # type: ignore[no-untyped-call]
@@ -146,7 +157,9 @@ class SnowflakeConnector(DatabaseConnector):
         if not self._conn:
             await self.connect()
         parts = table_name.upper().split(".", 1)
-        schema, table = (parts[0], parts[1]) if len(parts) == 2 else ("PUBLIC", parts[0])
+        schema, table = (
+            (parts[0], parts[1]) if len(parts) == 2 else ("PUBLIC", parts[0])
+        )
         query = f"""
             SELECT COLUMN_NAME, DATA_TYPE
             FROM INFORMATION_SCHEMA.COLUMNS
@@ -158,9 +171,12 @@ class SnowflakeConnector(DatabaseConnector):
         rows = cursor.fetchall()
         if not rows:
             from app.core.exceptions import ResourceNotFoundError
+
             raise ResourceNotFoundError(f"Table '{table_name}' not found in Snowflake")
         result = {row[0].lower(): _normalise(row[1]) for row in rows}
-        logger.info("Fetched Snowflake schema for %s (%d cols)", table_name, len(result))
+        logger.info(
+            "Fetched Snowflake schema for %s (%d cols)", table_name, len(result)
+        )
         return result
 
     async def test_connection(self) -> bool:
@@ -211,11 +227,10 @@ class SQLiteConnector(DatabaseConnector):
         if not rows:
             from app.core.exceptions import ResourceNotFoundError
 
-            raise ResourceNotFoundError(f"Table '{table_name}' not found or has no columns")
-        result = {
-            row["name"]: _normalise(row["type"] or "text")
-            for row in rows
-        }
+            raise ResourceNotFoundError(
+                f"Table '{table_name}' not found or has no columns"
+            )
+        result = {row["name"]: _normalise(row["type"] or "text") for row in rows}
         logger.info("Fetched SQLite schema for %s (%d cols)", table_name, len(result))
         return result
 
@@ -235,6 +250,7 @@ class SQLiteConnector(DatabaseConnector):
 
 # ── Factory ───────────────────────────────────────────────────────────────────
 
+
 class SchemaConnectorFactory:
     """Create connector instances and provide a one-shot schema fetch."""
 
@@ -253,7 +269,9 @@ class SchemaConnectorFactory:
         return cls_type(connection_string)
 
     @classmethod
-    async def fetch_schema(cls, db_type: str, connection_string: str, table_name: str) -> dict[str, str]:
+    async def fetch_schema(
+        cls, db_type: str, connection_string: str, table_name: str
+    ) -> dict[str, str]:
         """Connect, fetch schema, disconnect, and return the result."""
         connector = cls.get_connector(db_type, connection_string)
         try:

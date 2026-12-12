@@ -33,7 +33,9 @@ async def list_alerts(
     elif is_read == "false":
         read_filter = False
     offset = (page - 1) * limit
-    items, total = await AlertService.get_user_alerts(db, user.id, read_filter, limit, offset)
+    items, total = await AlertService.get_user_alerts(
+        db, user.id, read_filter, limit, offset
+    )
     unread = await AlertService.get_unread_count(db, user.id)
     return AlertList(
         items=[AlertResponse.model_validate(a) for a in items],
@@ -46,13 +48,17 @@ async def list_alerts(
 
 
 @router.get("/unread-count")
-async def unread_count(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def unread_count(
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
     """Return the number of unread alerts."""
     return {"unread_count": await AlertService.get_unread_count(db, user.id)}
 
 
 @router.put("/mark-all-read")
-async def mark_all_read(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def mark_all_read(
+    db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)
+):
     """Mark every unread alert as read."""
     count = await AlertService.mark_all_as_read(db, user.id)
     return {"updated_count": count}
@@ -69,7 +75,9 @@ async def update_alert(
     if body.is_read:
         return await AlertService.mark_as_read(db, alert_id, user.id)
     # Unread: reset flag
-    alert = await db.scalar(select(Alert).where(Alert.id == alert_id, Alert.user_id == user.id))
+    alert = await db.scalar(
+        select(Alert).where(Alert.id == alert_id, Alert.user_id == user.id)
+    )
     if not alert:
         raise ResourceNotFoundError("Alert not found")
     alert.is_read = False
@@ -86,7 +94,9 @@ async def delete_alert(
     user: User = Depends(get_current_user),
 ):
     """Delete an alert permanently."""
-    alert = await db.scalar(select(Alert).where(Alert.id == alert_id, Alert.user_id == user.id))
+    alert = await db.scalar(
+        select(Alert).where(Alert.id == alert_id, Alert.user_id == user.id)
+    )
     if not alert:
         raise ResourceNotFoundError("Alert not found")
     await db.delete(alert)

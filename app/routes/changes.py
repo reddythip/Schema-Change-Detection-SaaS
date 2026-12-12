@@ -41,7 +41,11 @@ async def list_changes(
     q = _user_changes_query(user, hours)
     if change_type:
         q = q.where(SchemaChange.change_type == change_type)
-    rows = list(await db.scalars(q.order_by(desc(SchemaChange.detected_at)).limit(limit).offset(offset)))
+    rows = list(
+        await db.scalars(
+            q.order_by(desc(SchemaChange.detected_at)).limit(limit).offset(offset)
+        )
+    )
     return rows
 
 
@@ -53,9 +57,13 @@ async def recent_changes(
     user: User = Depends(get_current_user),
 ):
     """Shortcut: last N changes across all user's tables."""
-    rows = list(await db.scalars(
-        _user_changes_query(user, hours).order_by(desc(SchemaChange.detected_at)).limit(limit)
-    ))
+    rows = list(
+        await db.scalars(
+            _user_changes_query(user, hours)
+            .order_by(desc(SchemaChange.detected_at))
+            .limit(limit)
+        )
+    )
     return rows
 
 
@@ -69,18 +77,24 @@ async def changes_for_table(
     user: User = Depends(get_current_user),
 ):
     """Schema changes for a specific table."""
-    tbl = await db.scalar(select(Table).where(Table.id == table_id, Table.deleted_at.is_(None)))
+    tbl = await db.scalar(
+        select(Table).where(Table.id == table_id, Table.deleted_at.is_(None))
+    )
     if not tbl:
         raise ResourceNotFoundError("Table not found")
     ds = await db.scalar(select(DataSource).where(DataSource.id == tbl.data_source_id))
     if not ds or ds.user_id != user.id:
         raise AuthorizationError("Not your table")
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
-    rows = list(await db.scalars(
-        select(SchemaChange)
-        .where(SchemaChange.table_id == tbl.id, SchemaChange.detected_at >= since)
-        .order_by(desc(SchemaChange.detected_at)).limit(limit).offset(offset)
-    ))
+    rows = list(
+        await db.scalars(
+            select(SchemaChange)
+            .where(SchemaChange.table_id == tbl.id, SchemaChange.detected_at >= since)
+            .order_by(desc(SchemaChange.detected_at))
+            .limit(limit)
+            .offset(offset)
+        )
+    )
     return rows
 
 
@@ -92,22 +106,36 @@ async def change_summary(
     user: User = Depends(get_current_user),
 ):
     """Summarised change stats for a table."""
-    tbl = await db.scalar(select(Table).where(Table.id == table_id, Table.deleted_at.is_(None)))
+    tbl = await db.scalar(
+        select(Table).where(Table.id == table_id, Table.deleted_at.is_(None))
+    )
     if not tbl:
         raise ResourceNotFoundError("Table not found")
     ds = await db.scalar(select(DataSource).where(DataSource.id == tbl.data_source_id))
     if not ds or ds.user_id != user.id:
         raise AuthorizationError("Not your table")
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
-    changes = list(await db.scalars(
-        select(SchemaChange).where(SchemaChange.table_id == tbl.id, SchemaChange.detected_at >= since)
-        .order_by(desc(SchemaChange.detected_at))
-    ))
+    changes = list(
+        await db.scalars(
+            select(SchemaChange)
+            .where(SchemaChange.table_id == tbl.id, SchemaChange.detected_at >= since)
+            .order_by(desc(SchemaChange.detected_at))
+        )
+    )
     summary = {
         "added": sum(1 for c in changes if c.change_type.value == "added"),
         "removed": sum(1 for c in changes if c.change_type.value == "removed"),
-        "type_changed": sum(1 for c in changes if c.change_type.value == "type_changed"),
-        "nullable_changed": sum(1 for c in changes if c.change_type.value == "nullable_changed"),
+        "type_changed": sum(
+            1 for c in changes if c.change_type.value == "type_changed"
+        ),
+        "nullable_changed": sum(
+            1 for c in changes if c.change_type.value == "nullable_changed"
+        ),
     }
     change_responses = [SchemaChangeResponse.model_validate(c) for c in changes]
-    return ChangeSummary(table_name=tbl.table_name, total_changes=len(changes), changes=change_responses, summary=summary)
+    return ChangeSummary(
+        table_name=tbl.table_name,
+        total_changes=len(changes),
+        changes=change_responses,
+        summary=summary,
+    )

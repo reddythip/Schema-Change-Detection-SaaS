@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -6,6 +7,7 @@ from typing import Any
 @dataclass
 class SchemaDetectionException(Exception):
     """Base application exception carrying a machine-readable error code."""
+
     code: str
     message: str
     details: dict[str, Any] | None = field(default=None)

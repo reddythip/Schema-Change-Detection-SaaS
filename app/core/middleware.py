@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import logging
 import time
 import uuid
-import logging
 from datetime import datetime, timezone
 
 from fastapi import Request
@@ -46,7 +46,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=31536000; includeSubDomains"
+        )
         return response
 
 
@@ -61,13 +63,19 @@ class ErrorHandlingMiddleware(BaseHTTPMiddleware):
             return JSONResponse(
                 status_code=exc.status_code,
                 content={
-                    "error": {"code": exc.code, "message": exc.message, "details": exc.details},
+                    "error": {
+                        "code": exc.code,
+                        "message": exc.message,
+                        "details": exc.details,
+                    },
                     "request_id": req_id,
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 },
             )
         except Exception:
-            logger.exception("Unhandled exception in middleware", extra={"request_id": req_id})
+            logger.exception(
+                "Unhandled exception in middleware", extra={"request_id": req_id}
+            )
             return JSONResponse(
                 status_code=500,
                 content={

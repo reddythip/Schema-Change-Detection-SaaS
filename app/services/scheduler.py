@@ -14,11 +14,14 @@ _s = get_settings()
 
 # -- Celery application -------------------------------------------------------
 
-celery_app = cast(Any, Celery(
-    "schema_detection",
-    broker=_s.celery_broker_url,
-    backend=_s.celery_result_backend,
-))
+celery_app = cast(
+    Any,
+    Celery(
+        "schema_detection",
+        broker=_s.celery_broker_url,
+        backend=_s.celery_result_backend,
+    ),
+)
 
 celery_app.conf.update(
     task_serializer="json",
@@ -78,19 +81,27 @@ async def run_table_schema_check(table_id: str) -> int:
     table_uuid = UUID(table_id)
 
     async with SessionLocal() as db:
-        table: Table | None = await db.scalar(select(Table).where(Table.id == table_uuid))
+        table: Table | None = await db.scalar(
+            select(Table).where(Table.id == table_uuid)
+        )
         if not table:
             logger.warning("Table %s not found - skipping", table_id)
             return 0
 
-        ds: DataSource | None = await db.scalar(select(DataSource).where(DataSource.id == table.data_source_id))
+        ds: DataSource | None = await db.scalar(
+            select(DataSource).where(DataSource.id == table.data_source_id)
+        )
         if not ds or _is_circuit_open(str(ds.id)):
-            logger.warning("Circuit open or datasource missing for %s - skipping", table_id)
+            logger.warning(
+                "Circuit open or datasource missing for %s - skipping", table_id
+            )
             return 0
 
         try:
             conn_str = decrypt(ds.connection_string)
-            schema = await SchemaConnectorFactory.fetch_schema(ds.type.value, conn_str, table.table_name)
+            schema = await SchemaConnectorFactory.fetch_schema(
+                ds.type.value, conn_str, table.table_name
+            )
             _reset_circuit(str(ds.id))
         except Exception as exc:
             _record_failure(str(ds.id))
@@ -116,7 +127,9 @@ async def run_table_schema_check(table_id: str) -> int:
         if prev:
             changes = SchemaComparator.compare_schemas(prev.schema_json, schema)
 
-        checksum = hashlib.md5(json.dumps(schema, sort_keys=True).encode()).hexdigest()  # nosec
+        checksum = hashlib.md5(
+            json.dumps(schema, sort_keys=True).encode()
+        ).hexdigest()  # nosec
         snap = SchemaSnapshot(
             table_id=table.id,
             schema_json=schema,
@@ -155,6 +168,7 @@ async def run_table_schema_check(table_id: str) -> int:
 
 # -- Tasks --------------------------------------------------------------------
 
+
 @celery_app.task(  # type: ignore[misc]
     bind=True,
     name="app.services.scheduler.check_all_schemas",
@@ -167,6 +181,7 @@ async def run_table_schema_check(table_id: str) -> int:
 def check_all_schemas(self: Any) -> dict[str, int]:
     """Dispatch per-table schema checks for every active table."""
     import asyncio
+
     from sqlalchemy import select
 
     async def _run() -> int:
@@ -174,7 +189,13 @@ def check_all_schemas(self: Any) -> dict[str, int]:
         from app.db.models import Table
 
         async with SessionLocal() as db:
-            tables = list(await db.scalars(select(Table).where(Table.is_active.is_(True), Table.deleted_at.is_(None))))
+            tables = list(
+                await db.scalars(
+                    select(Table).where(
+                        Table.is_active.is_(True), Table.deleted_at.is_(None)
+                    )
+                )
+            )
 
         logger.info("Dispatching schema checks for %d tables", len(tables))
         for tbl in tables:

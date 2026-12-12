@@ -11,7 +11,12 @@ from app.core.dependencies import get_current_user
 from app.core.exceptions import ResourceConflictError, ResourceNotFoundError
 from app.db.database import get_db
 from app.db.models import ConnectionStatus, DataSource, User
-from app.schemas import DataSourceCreate, DataSourceResponse, DataSourceUpdate, PaginatedResponse
+from app.schemas import (
+    DataSourceCreate,
+    DataSourceResponse,
+    DataSourceUpdate,
+    PaginatedResponse,
+)
 from app.services.db_connectors import SchemaConnectorFactory
 from app.services.encryption_service import decrypt, encrypt
 
@@ -20,7 +25,9 @@ logger = logging.getLogger(__name__)
 
 
 def _owned_ds_query(user_id: UUID):
-    return select(DataSource).where(DataSource.user_id == user_id, DataSource.deleted_at.is_(None))
+    return select(DataSource).where(
+        DataSource.user_id == user_id, DataSource.deleted_at.is_(None)
+    )
 
 
 @router.post("", response_model=DataSourceResponse, status_code=status.HTTP_201_CREATED)
@@ -30,7 +37,9 @@ async def create_datasource(
     user: User = Depends(get_current_user),
 ):
     """Add a new data source (connection string is encrypted at rest)."""
-    existing = await db.scalar(_owned_ds_query(user.id).where(DataSource.name == body.name))
+    existing = await db.scalar(
+        _owned_ds_query(user.id).where(DataSource.name == body.name)
+    )
     if existing:
         raise ResourceConflictError(f"Data source named '{body.name}' already exists")
     ds = DataSource(
@@ -57,8 +66,18 @@ async def list_datasources(
     offset = (page - 1) * limit
     base = _owned_ds_query(user.id)
     total = await db.scalar(select(func.count()).select_from(base.subquery()))
-    rows = list(await db.scalars(base.order_by(DataSource.created_at.desc()).limit(limit).offset(offset)))
-    return PaginatedResponse(items=rows, total=total or 0, page=page, page_size=limit, has_next=(offset + limit) < (total or 0))
+    rows = list(
+        await db.scalars(
+            base.order_by(DataSource.created_at.desc()).limit(limit).offset(offset)
+        )
+    )
+    return PaginatedResponse(
+        items=rows,
+        total=total or 0,
+        page=page,
+        page_size=limit,
+        has_next=(offset + limit) < (total or 0),
+    )
 
 
 @router.get("/{datasource_id}", response_model=DataSourceResponse)
@@ -107,6 +126,7 @@ async def delete_datasource(
     if not ds:
         raise ResourceNotFoundError("Data source not found")
     from datetime import datetime, timezone
+
     ds.deleted_at = datetime.now(timezone.utc)
     ds.is_active = False
     await db.commit()
@@ -126,7 +146,11 @@ async def test_datasource(
     connector = SchemaConnectorFactory.get_connector(ds.type.value, conn_str)
     ok = await connector.test_connection()
     from datetime import datetime, timezone
+
     ds.connection_status = ConnectionStatus.connected if ok else ConnectionStatus.failed
     ds.last_connected_at = datetime.now(timezone.utc)
     await db.commit()
-    return {"status": "connected" if ok else "failed", "message": "Connection test completed"}
+    return {
+        "status": "connected" if ok else "failed",
+        "message": "Connection test completed",
+    }

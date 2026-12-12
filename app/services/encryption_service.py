@@ -26,4 +26,6 @@ def decrypt(ciphertext: str) -> str:
     try:
         return _fernet().decrypt(ciphertext.encode()).decode()
     except InvalidToken as exc:
-        raise ValidationError("Failed to decrypt value — token is invalid or key mismatch") from exc
+        raise ValidationError(
+            "Failed to decrypt value — token is invalid or key mismatch"
+        ) from exc

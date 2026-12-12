@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -15,7 +16,9 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
 
     # Database
-    database_url: str = Field(default="postgresql+asyncpg://postgres:postgres@localhost:5432/schema_detection")
+    database_url: str = Field(
+        default="postgresql+asyncpg://postgres:postgres@localhost:5432/schema_detection"
+    )
     database_echo: bool = False
     database_pool_size: int = 20
     database_max_overflow: int = 40

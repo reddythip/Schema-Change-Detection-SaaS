@@ -31,7 +31,9 @@ async def get_current_user(
     except ValueError as exc:
         raise AuthenticationError("Invalid token subject") from exc
     user = await db.scalar(
-        select(User).where(User.id == user_uuid, User.deleted_at.is_(None), User.is_active.is_(True))
+        select(User).where(
+            User.id == user_uuid, User.deleted_at.is_(None), User.is_active.is_(True)
+        )
     )
     if user is None:
         raise AuthenticationError("User not found or inactive")

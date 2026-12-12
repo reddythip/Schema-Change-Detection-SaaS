@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+
 from fastapi import APIRouter, Depends, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,9 +10,18 @@ from app.core.dependencies import get_current_user
 from app.core.settings import get_settings
 from app.db.database import get_db
 from app.db.models import User
-from app.schemas import RefreshResponse, TokenResponse, UserRegister, UserLogin, UserResponse
+from app.schemas import (
+    RefreshResponse,
+    TokenResponse,
+    UserLogin,
+    UserRegister,
+    UserResponse,
+)
 from app.services.auth_service import (
-    AuthService, create_access_token, create_refresh_token, refresh_access_token,
+    AuthService,
+    create_access_token,
+    create_refresh_token,
+    refresh_access_token,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -20,7 +30,9 @@ _s = get_settings()
 bearer = HTTPBearer(auto_error=True)
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED
+)
 async def register(body: UserRegister, db: AsyncSession = Depends(get_db)):
     """Register a new user account."""
     user = await AuthService.register_user(db, body.email, body.password)
@@ -47,7 +59,9 @@ async def login(body: UserLogin, db: AsyncSession = Depends(get_db)):
 async def refresh(credentials: HTTPAuthorizationCredentials = Depends(bearer)):
     """Exchange a refresh token for a new access token."""
     new_access = refresh_access_token(credentials.credentials)
-    return RefreshResponse(access_token=new_access, expires_in=_s.access_token_expire_minutes * 60)
+    return RefreshResponse(
+        access_token=new_access, expires_in=_s.access_token_expire_minutes * 60
+    )
 
 
 @router.post("/logout")

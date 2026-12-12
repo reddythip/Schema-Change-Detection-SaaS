@@ -11,6 +11,7 @@ T = TypeVar("T")
 
 # ── Shared ────────────────────────────────────────────────────────────────────
 
+
 class ErrorDetail(BaseModel):
     code: str
     message: str
@@ -32,6 +33,7 @@ class PaginatedResponse(BaseModel, Generic[T]):
 
 
 # ── Auth ──────────────────────────────────────────────────────────────────────
+
 
 class UserRegister(BaseModel):
     email: EmailStr
@@ -76,6 +78,7 @@ class RefreshResponse(BaseModel):
 
 # ── Data sources ──────────────────────────────────────────────────────────────
 
+
 class DataSourceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     type: Literal["postgres", "snowflake", "sqlite"]
@@ -102,6 +105,7 @@ class DataSourceResponse(BaseModel):
 
 # ── Tables ────────────────────────────────────────────────────────────────────
 
+
 class TableCreate(BaseModel):
     data_source_id: UUID
     table_name: str = Field(min_length=1, max_length=255)
@@ -127,6 +131,7 @@ class TableResponse(BaseModel):
 
 # ── Schema ────────────────────────────────────────────────────────────────────
 
+
 class SchemaSnapshotResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
     id: UUID
@@ -146,6 +151,7 @@ class SnapshotCompareResponse(BaseModel):
 
 
 # ── Changes ───────────────────────────────────────────────────────────────────
+
 
 class SchemaChangeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -167,6 +173,7 @@ class ChangeSummary(BaseModel):
 
 
 # ── Alerts ────────────────────────────────────────────────────────────────────
+
 
 class AlertResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)

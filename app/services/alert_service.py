@@ -54,7 +54,9 @@ class AlertService:
         if is_read is not None:
             q = q.where(Alert.is_read == is_read)
         total = await db.scalar(select(func.count()).select_from(q.subquery()))
-        rows = await db.scalars(q.order_by(Alert.sent_at.desc()).limit(limit).offset(offset))
+        rows = await db.scalars(
+            q.order_by(Alert.sent_at.desc()).limit(limit).offset(offset)
+        )
         return list(rows), total or 0
 
     @staticmethod
@@ -86,6 +88,8 @@ class AlertService:
     async def get_unread_count(db: AsyncSession, user_id: UUID) -> int:
         """Return the number of unread alerts for a user."""
         count = await db.scalar(
-            select(func.count()).where(Alert.user_id == user_id, Alert.is_read.is_(False))
+            select(func.count()).where(
+                Alert.user_id == user_id, Alert.is_read.is_(False)
+            )
         )
         return count or 0

@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 # ── Impact rules ─────────────────────────────────────────────────────────────
 _REMOVAL_IMPACT = "critical"
-_TYPE_NARROW_IMPACT = "critical"   # e.g. varchar→int
+_TYPE_NARROW_IMPACT = "critical"  # e.g. varchar→int
 _NULLABLE_TO_NOT_NULL = "high"
 _TYPE_EXPAND_IMPACT = "low"
 _ADDITION_IMPACT = "low"
@@ -46,21 +46,39 @@ class SchemaComparator:
         changes: list[dict[str, Any]] = []
         old_data: dict[str, Any] = old_schema or {}
         old = {k: SchemaComparator.normalize_type(str(v)) for k, v in old_data.items()}
-        new = {k: SchemaComparator.normalize_type(str(v)) for k, v in new_schema.items()}
+        new = {
+            k: SchemaComparator.normalize_type(str(v)) for k, v in new_schema.items()
+        }
 
+        change: dict[str, Any]
         for col in new:
             if col not in old:
-                change: dict[str, Any] = {"change_type": "added", "column_name": col, "old_value": None, "new_value": new[col]}
+                change = {
+                    "change_type": "added",
+                    "column_name": col,
+                    "old_value": None,
+                    "new_value": new[col],
+                }
                 change["impact_level"] = SchemaComparator.get_impact_level(change)
                 changes.append(change)
             elif old[col] != new[col]:
-                change: dict[str, Any] = {"change_type": "type_changed", "column_name": col, "old_value": old[col], "new_value": new[col]}
+                change = {
+                    "change_type": "type_changed",
+                    "column_name": col,
+                    "old_value": old[col],
+                    "new_value": new[col],
+                }
                 change["impact_level"] = SchemaComparator.get_impact_level(change)
                 changes.append(change)
 
         for col in old:
             if col not in new:
-                change: dict[str, Any] = {"change_type": "removed", "column_name": col, "old_value": old[col], "new_value": None}
+                change = {
+                    "change_type": "removed",
+                    "column_name": col,
+                    "old_value": old[col],
+                    "new_value": None,
+                }
                 change["impact_level"] = SchemaComparator.get_impact_level(change)
                 changes.append(change)
 
@@ -98,7 +116,9 @@ class SchemaComparator:
             elif ct == "removed":
                 lines.append(f"  - Removed: {col} (was {c['old_value']})")
             elif ct == "type_changed":
-                lines.append(f"  ~ Type changed: {col} ({c['old_value']} → {c['new_value']})")
+                lines.append(
+                    f"  ~ Type changed: {col} ({c['old_value']} → {c['new_value']})"
+                )
             elif ct == "nullable_changed":
                 lines.append(f"  ~ Nullable changed: {col}")
         return "\n".join(lines)

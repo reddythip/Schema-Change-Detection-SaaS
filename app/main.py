@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any
 from typing import Any, cast
 
 from fastapi import FastAPI, HTTPException, Request
@@ -76,6 +75,7 @@ app.include_router(alerts.router, prefix=PREFIX)
 
 # ── Exception handlers ────────────────────────────────────────────────────────
 
+
 @app.exception_handler(SchemaDetectionException)
 async def schema_exception_handler(request: Request, exc: SchemaDetectionException):
     return JSONResponse(
@@ -106,7 +106,11 @@ async def generic_exception_handler(request: Request, exc: Exception):
     return JSONResponse(
         status_code=500,
         content={
-            "error": {"code": "INTERNAL_SERVER_ERROR", "message": "An unexpected error occurred.", "details": None},
+            "error": {
+                "code": "INTERNAL_SERVER_ERROR",
+                "message": "An unexpected error occurred.",
+                "details": None,
+            },
             "request_id": getattr(request.state, "request_id", ""),
             "timestamp": datetime.now(timezone.utc).isoformat(),
         },
@@ -115,10 +119,15 @@ async def generic_exception_handler(request: Request, exc: Exception):
 
 # ── Health endpoints ──────────────────────────────────────────────────────────
 
+
 @app.get("/health", tags=["health"])
 async def health():
     """Basic liveness probe."""
-    return {"status": "ok", "version": _s.app_version, "timestamp": datetime.now(timezone.utc).isoformat()}
+    return {
+        "status": "ok",
+        "version": _s.app_version,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 @app.get("/health/detailed", tags=["health"])
@@ -139,6 +148,7 @@ async def health_detailed() -> dict[str, Any]:
     # Redis
     try:
         import redis.asyncio as aioredis  # type: ignore[import-untyped]
+
         r: Any = cast(Any, aioredis).from_url(_s.redis_url, socket_connect_timeout=2)
         await r.ping()
         await r.close()

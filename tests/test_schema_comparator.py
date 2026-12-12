@@ -1,4 +1,5 @@
 """Unit tests for SchemaComparator, the diff engine behind change detection."""
+
 from __future__ import annotations
 
 import pytest
@@ -34,7 +35,9 @@ class TestCompareSchemas:
         assert SC.compare_schemas(schema, dict(schema)) == []
 
     def test_length_change_is_not_a_change(self) -> None:
-        assert SC.compare_schemas({"name": "varchar(50)"}, {"name": "varchar(255)"}) == []
+        assert (
+            SC.compare_schemas({"name": "varchar(50)"}, {"name": "varchar(255)"}) == []
+        )
 
     def test_alias_change_is_not_a_change(self) -> None:
         assert SC.compare_schemas({"id": "integer"}, {"id": "int4"}) == []
@@ -63,15 +66,23 @@ class TestCompareSchemas:
         assert change["impact_level"] == "critical"
 
     def test_type_change_records_normalised_values(self) -> None:
-        (change,) = SC.compare_schemas({"amount": "integer"}, {"amount": "NUMERIC(10,2)"})
+        (change,) = SC.compare_schemas(
+            {"amount": "integer"}, {"amount": "NUMERIC(10,2)"}
+        )
         assert change["change_type"] == "type_changed"
         assert (change["old_value"], change["new_value"]) == ("int", "decimal")
 
     def test_multiple_changes_in_one_pass(self) -> None:
         old = {"id": "int", "legacy": "text", "price": "int"}
         new = {"id": "int", "price": "float", "created_at": "timestamp"}
-        by_type = {c["change_type"]: c["column_name"] for c in SC.compare_schemas(old, new)}
-        assert by_type == {"added": "created_at", "removed": "legacy", "type_changed": "price"}
+        by_type = {
+            c["change_type"]: c["column_name"] for c in SC.compare_schemas(old, new)
+        }
+        assert by_type == {
+            "added": "created_at",
+            "removed": "legacy",
+            "type_changed": "price",
+        }
 
 
 class TestImpactLevel:
@@ -82,7 +93,11 @@ class TestImpactLevel:
         assert SC.get_impact_level(change) == "critical"
 
     def test_other_type_changes_are_high(self) -> None:
-        change = {"change_type": "type_changed", "old_value": "int", "new_value": "bigint"}
+        change = {
+            "change_type": "type_changed",
+            "old_value": "int",
+            "new_value": "bigint",
+        }
         assert SC.get_impact_level(change) == "high"
 
     def test_nullable_change_is_medium(self) -> None:
@@ -100,7 +115,12 @@ class TestFormatMessage:
         changes = [
             {"change_type": "added", "column_name": "a", "new_value": "int"},
             {"change_type": "removed", "column_name": "b", "old_value": "text"},
-            {"change_type": "type_changed", "column_name": "c", "old_value": "int", "new_value": "float"},
+            {
+                "change_type": "type_changed",
+                "column_name": "c",
+                "old_value": "int",
+                "new_value": "float",
+            },
             {"change_type": "nullable_changed", "column_name": "d"},
         ]
         lines = SC.format_message("orders", changes).splitlines()

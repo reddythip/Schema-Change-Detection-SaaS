@@ -8,7 +8,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_current_user
-from app.core.exceptions import ResourceConflictError, ResourceNotFoundError, AuthorizationError
+from app.core.exceptions import (
+    AuthorizationError,
+    ResourceConflictError,
+    ResourceNotFoundError,
+)
 from app.db.database import get_db
 from app.db.models import DataSource, Table, User
 from app.schemas import PaginatedResponse, TableCreate, TableResponse, TableUpdate
@@ -20,7 +24,9 @@ logger = logging.getLogger(__name__)
 
 async def _get_owned_table(db: AsyncSession, table_id: UUID, user: User) -> Table:
     """Get a table owned by the user via its data source; raise 404/403 if missing."""
-    tbl = await db.scalar(select(Table).where(Table.id == table_id, Table.deleted_at.is_(None)))
+    tbl = await db.scalar(
+        select(Table).where(Table.id == table_id, Table.deleted_at.is_(None))
+    )
     if not tbl:
         raise ResourceNotFoundError("Table not found")
     ds = await db.scalar(select(DataSource).where(DataSource.id == tbl.data_source_id))
@@ -36,10 +42,22 @@ async def register_table(
     user: User = Depends(get_current_user),
 ):
     """Register a table under an owned data source for schema monitoring."""
-    ds = await db.scalar(select(DataSource).where(DataSource.id == body.data_source_id, DataSource.user_id == user.id, DataSource.deleted_at.is_(None)))
+    ds = await db.scalar(
+        select(DataSource).where(
+            DataSource.id == body.data_source_id,
+            DataSource.user_id == user.id,
+            DataSource.deleted_at.is_(None),
+        )
+    )
     if not ds:
         raise ResourceNotFoundError("Data source not found")
-    dup = await db.scalar(select(Table).where(Table.data_source_id == ds.id, Table.table_name == body.table_name, Table.deleted_at.is_(None)))
+    dup = await db.scalar(
+        select(Table).where(
+            Table.data_source_id == ds.id,
+            Table.table_name == body.table_name,
+            Table.deleted_at.is_(None),
+        )
+    )
     if dup:
         raise ResourceConflictError(f"Table '{body.table_name}' already registered")
     tbl = Table(data_source_id=ds.id, table_name=body.table_name)
@@ -68,12 +86,26 @@ async def list_tables(
         q = q.where(Table.data_source_id == data_source_id)
     total = await db.scalar(select(func.count()).select_from(q.subquery()))
     offset = (page - 1) * limit
-    rows = list(await db.scalars(q.order_by(Table.created_at.desc()).limit(limit).offset(offset)))
-    return PaginatedResponse(items=rows, total=total or 0, page=page, page_size=limit, has_next=(offset + limit) < (total or 0))
+    rows = list(
+        await db.scalars(
+            q.order_by(Table.created_at.desc()).limit(limit).offset(offset)
+        )
+    )
+    return PaginatedResponse(
+        items=rows,
+        total=total or 0,
+        page=page,
+        page_size=limit,
+        has_next=(offset + limit) < (total or 0),
+    )
 
 
 @router.get("/{table_id}", response_model=TableResponse)
-async def get_table(table_id: UUID, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def get_table(
+    table_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     """Get a single registered table."""
     return await _get_owned_table(db, table_id, user)
 
@@ -99,10 +131,15 @@ async def update_table(
 
 
 @router.delete("/{table_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_table(table_id: UUID, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+async def delete_table(
+    table_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     """Soft-delete a registered table."""
     tbl = await _get_owned_table(db, table_id, user)
     from datetime import datetime, timezone
+
     tbl.deleted_at = datetime.now(timezone.utc)
     tbl.is_active = False
     await db.commit()
@@ -117,5 +154,11 @@ async def check_table_now(
     """Run a schema check immediately for a single table."""
     tbl = await _get_owned_table(db, table_id, user)
     changes: int = await run_table_schema_check(str(tbl.id))
-    logger.info("Manual schema check completed for table %s with %d change(s)", tbl.id, changes)
-    return {"message": "Schema check completed", "table_id": str(tbl.id), "changes_detected": changes}
+    logger.info(
+        "Manual schema check completed for table %s with %d change(s)", tbl.id, changes
+    )
+    return {
+        "message": "Schema check completed",
+        "table_id": str(tbl.id),
+        "changes_detected": changes,
+    }
