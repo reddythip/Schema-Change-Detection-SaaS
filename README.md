@@ -107,3 +107,16 @@ frontend/     Next.js dashboard
 kubernetes/   deployment manifests
 scripts/      demo data and live SQLite demo
 ```
+
+## Live SQLite demo
+
+With the app's environment configured (`DATABASE_URL`, `ENCRYPTION_KEY`) and its
+tables created (starting the API does this), run from the repository root:
+
+```bash
+PYTHONPATH=. python scripts/run_live_sqlite_demo.py
+```
+
+The script creates a source database at `live_demo_source.db` in the system temp
+directory. Set `LIVE_DEMO_DB_PATH` to use another location; the file at that path
+is **deleted and recreated** on every run.

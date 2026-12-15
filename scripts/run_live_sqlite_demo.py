@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sqlite3
+import tempfile
 from pathlib import Path
 from uuid import UUID
 
@@ -16,11 +18,26 @@ from app.services.scheduler import check_table_schema
 
 DEMO_EMAIL = "realtime@schemawatchdemo.com"
 DEMO_PASSWORD = "DemoPass123!"
-SOURCE_DB_PATH = Path("c:/Users/thipp/workspace/live_demo_source.db")
+SOURCE_DB_ENV_VAR = "LIVE_DEMO_DB_PATH"
 SOURCE_TABLE = "orders"
 
 
+def resolve_source_db_path() -> Path:
+    """Return the absolute path of the demo source DB (env override or temp dir).
+
+    The file at this path is deleted and recreated on every run.
+    """
+    configured = os.environ.get(SOURCE_DB_ENV_VAR)
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return Path(tempfile.gettempdir()).resolve() / "live_demo_source.db"
+
+
+SOURCE_DB_PATH = resolve_source_db_path()
+
+
 def reset_source_db() -> None:
+    SOURCE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     if SOURCE_DB_PATH.exists():
         SOURCE_DB_PATH.unlink()
     conn = sqlite3.connect(SOURCE_DB_PATH)
