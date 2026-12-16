@@ -8,7 +8,6 @@ logger = logging.getLogger(__name__)
 # ── Impact rules ─────────────────────────────────────────────────────────────
 _REMOVAL_IMPACT = "critical"
 _TYPE_NARROW_IMPACT = "critical"  # e.g. varchar→int
-_NULLABLE_TO_NOT_NULL = "high"
 _TYPE_EXPAND_IMPACT = "low"
 _ADDITION_IMPACT = "low"
 _NULLABLE_CHANGE_IMPACT = "medium"
@@ -41,14 +40,23 @@ class SchemaComparator:
     def compare_schemas(
         old_schema: dict[str, Any] | None,
         new_schema: dict[str, Any],
+        old_nullable: dict[str, bool] | None = None,
+        new_nullable: dict[str, bool] | None = None,
     ) -> list[dict[str, Any]]:
-        """Compare old vs new {col: type} dicts and return a list of change records."""
+        """Compare old vs new {col: type} dicts and return a list of change records.
+
+        Nullability is compared only for columns present in both schemas and in
+        both {col: is_nullable} maps, so unknown nullability is never reported.
+        """
         changes: list[dict[str, Any]] = []
         old_data: dict[str, Any] = old_schema or {}
         old = {k: SchemaComparator.normalize_type(str(v)) for k, v in old_data.items()}
         new = {
             k: SchemaComparator.normalize_type(str(v)) for k, v in new_schema.items()
         }
+
+        old_nulls = old_nullable or {}
+        new_nulls = new_nullable or {}
 
         change: dict[str, Any]
         for col in new:
@@ -61,12 +69,31 @@ class SchemaComparator:
                 }
                 change["impact_level"] = SchemaComparator.get_impact_level(change)
                 changes.append(change)
-            elif old[col] != new[col]:
+                continue
+
+            if old[col] != new[col]:
                 change = {
                     "change_type": "type_changed",
                     "column_name": col,
                     "old_value": old[col],
                     "new_value": new[col],
+                }
+                change["impact_level"] = SchemaComparator.get_impact_level(change)
+                changes.append(change)
+
+            # Independent of the type check: one column can change both.
+            if (
+                col in old_nulls
+                and col in new_nulls
+                and old_nulls[col] != new_nulls[col]
+            ):
+                change = {
+                    "change_type": "nullable_changed",
+                    "column_name": col,
+                    "old_value": "NULL" if old_nulls[col] else "NOT NULL",
+                    "new_value": "NULL" if new_nulls[col] else "NOT NULL",
+                    "old_nullable": old_nulls[col],
+                    "new_nullable": new_nulls[col],
                 }
                 change["impact_level"] = SchemaComparator.get_impact_level(change)
                 changes.append(change)
@@ -120,5 +147,8 @@ class SchemaComparator:
                     f"  ~ Type changed: {col} ({c['old_value']} → {c['new_value']})"
                 )
             elif ct == "nullable_changed":
-                lines.append(f"  ~ Nullable changed: {col}")
+                detail = ""
+                if c.get("old_value") and c.get("new_value"):
+                    detail = f" ({c['old_value']} → {c['new_value']})"
+                lines.append(f"  ~ Nullable changed: {col}{detail}")
         return "\n".join(lines)

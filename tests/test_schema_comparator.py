@@ -85,6 +85,70 @@ class TestCompareSchemas:
         }
 
 
+class TestNullableChanges:
+    @pytest.mark.parametrize(
+        "old, new, old_value, new_value",
+        [
+            (True, False, "NULL", "NOT NULL"),
+            (False, True, "NOT NULL", "NULL"),
+        ],
+    )
+    def test_flip_is_reported_in_both_directions(
+        self, old: bool, new: bool, old_value: str, new_value: str
+    ) -> None:
+        schema = {"email": "text"}
+        (change,) = SC.compare_schemas(schema, schema, {"email": old}, {"email": new})
+        assert change == {
+            "change_type": "nullable_changed",
+            "column_name": "email",
+            "old_value": old_value,
+            "new_value": new_value,
+            "old_nullable": old,
+            "new_nullable": new,
+            "impact_level": "medium",
+        }
+
+    def test_unchanged_nullability_is_not_a_change(self) -> None:
+        schema = {"email": "text"}
+        nulls = {"email": False}
+        assert SC.compare_schemas(schema, schema, nulls, dict(nulls)) == []
+
+    @pytest.mark.parametrize(
+        "old_nullable, new_nullable",
+        [(None, {"email": False}), ({"email": True}, None), ({}, {"email": False})],
+    )
+    def test_unknown_nullability_is_ignored(
+        self,
+        old_nullable: dict[str, bool] | None,
+        new_nullable: dict[str, bool] | None,
+    ) -> None:
+        schema = {"email": "text"}
+        assert SC.compare_schemas(schema, schema, old_nullable, new_nullable) == []
+
+    def test_type_and_nullability_change_are_both_reported(self) -> None:
+        changes = SC.compare_schemas(
+            {"age": "int"}, {"age": "bigint"}, {"age": True}, {"age": False}
+        )
+        assert [c["change_type"] for c in changes] == [
+            "type_changed",
+            "nullable_changed",
+        ]
+
+    def test_added_and_removed_columns_report_no_nullability_change(self) -> None:
+        changes = SC.compare_schemas(
+            {"a": "int"}, {"b": "int"}, {"a": True, "b": True}, {"a": False, "b": False}
+        )
+        assert sorted(c["change_type"] for c in changes) == ["added", "removed"]
+
+    def test_message_shows_direction(self) -> None:
+        changes = SC.compare_schemas(
+            {"email": "text"}, {"email": "text"}, {"email": True}, {"email": False}
+        )
+        assert SC.format_message("users", changes).splitlines()[1] == (
+            "  ~ Nullable changed: email (NULL → NOT NULL)"
+        )
+
+
 class TestImpactLevel:
     @pytest.mark.parametrize("old", ["varchar", "text", "char"])
     @pytest.mark.parametrize("new", ["int", "bigint", "smallint", "bool"])
