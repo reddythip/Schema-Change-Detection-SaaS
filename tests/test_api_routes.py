@@ -1,0 +1,219 @@
+"""API route tests using FastAPI TestClient against a throwaway SQLite database."""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from collections.abc import AsyncGenerator, Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.db import database
+from app.db.database import Base, get_db
+from app.main import app
+
+API = "/api/v1"
+PASSWORD = "Sup3rSecret"
+
+
+@pytest.fixture
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    """TestClient wired to a per-test SQLite file instead of the configured DB."""
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{tmp_path / 'app.db'}", poolclass=NullPool
+    )
+
+    async def _create_tables() -> None:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+    asyncio.run(_create_tables())
+    sessions = async_sessionmaker(engine, autoflush=False, expire_on_commit=False)
+
+    async def _get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with sessions() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _get_db
+    # The manual schema check opens its own session rather than using get_db.
+    monkeypatch.setattr(database, "SessionLocal", sessions)
+    # Not used as a context manager, so the app lifespan (real DB init) never runs.
+    yield TestClient(app)
+    app.dependency_overrides.pop(get_db, None)
+    asyncio.run(engine.dispose())
+
+
+@pytest.fixture
+def source_db(tmp_path: Path) -> Path:
+    """A SQLite database that plays the role of the monitored data source."""
+    path = tmp_path / "source.db"
+    _run_sql(path, "CREATE TABLE orders (id INTEGER, amount REAL, note TEXT)")
+    return path
+
+
+def _run_sql(path: Path, *statements: str) -> None:
+    conn = sqlite3.connect(path)
+    try:
+        for statement in statements:
+            conn.execute(statement)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _login(client: TestClient, email: str) -> dict[str, str]:
+    """Register and log in a user; return the Authorization header."""
+    creds = {"email": email, "password": PASSWORD}
+    assert client.post(f"{API}/auth/register", json=creds).status_code == 201
+    resp = client.post(f"{API}/auth/login", json=creds)
+    assert resp.status_code == 200
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+def _register_table(
+    client: TestClient, headers: dict[str, str], source_db: Path
+) -> tuple[str, str]:
+    """Create a SQLite data source and monitor its `orders` table."""
+    ds = client.post(
+        f"{API}/datasources",
+        headers=headers,
+        json={
+            "name": "warehouse",
+            "type": "sqlite",
+            "connection_string": f"sqlite:///{source_db.as_posix()}",
+        },
+    )
+    assert ds.status_code == 201, ds.text
+    tbl = client.post(
+        f"{API}/tables",
+        headers=headers,
+        json={"data_source_id": ds.json()["id"], "table_name": "orders"},
+    )
+    assert tbl.status_code == 201, tbl.text
+    return ds.json()["id"], tbl.json()["id"]
+
+
+class TestAuthRoutes:
+    def test_register_login_and_me(self, client: TestClient) -> None:
+        headers = _login(client, "owner@example.com")
+
+        resp = client.get(f"{API}/auth/me", headers=headers)
+
+        assert resp.status_code == 200
+        assert resp.json()["email"] == "owner@example.com"
+        assert "password_hash" not in resp.json()
+
+    def test_duplicate_email_is_rejected(self, client: TestClient) -> None:
+        _login(client, "owner@example.com")
+
+        resp = client.post(
+            f"{API}/auth/register",
+            json={"email": "owner@example.com", "password": PASSWORD},
+        )
+
+        assert resp.status_code == 409
+        assert resp.json()["error"]["code"] == "RESOURCE_CONFLICT"
+
+    def test_wrong_password_is_rejected(self, client: TestClient) -> None:
+        _login(client, "owner@example.com")
+
+        resp = client.post(
+            f"{API}/auth/login",
+            json={"email": "owner@example.com", "password": "Wr0ngPassword"},
+        )
+
+        assert resp.status_code == 401
+
+    def test_protected_route_requires_a_valid_token(self, client: TestClient) -> None:
+        assert client.get(f"{API}/datasources").status_code == 403
+        bad = {"Authorization": "Bearer not-a-jwt"}
+        assert client.get(f"{API}/datasources", headers=bad).status_code == 401
+
+
+class TestDataSourceRoutes:
+    def test_connection_string_is_never_returned(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        ds_id, _ = _register_table(client, headers, source_db)
+
+        resp = client.get(f"{API}/datasources/{ds_id}", headers=headers)
+
+        assert resp.status_code == 200
+        assert "connection_string" not in resp.json()
+        tested = client.post(f"{API}/datasources/{ds_id}/test", headers=headers)
+        assert tested.json()["status"] == "connected"
+
+    def test_deleted_datasource_disappears(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        ds_id, _ = _register_table(client, headers, source_db)
+
+        url = f"{API}/datasources/{ds_id}"
+        assert client.delete(url, headers=headers).status_code == 204
+
+        assert client.get(url, headers=headers).status_code == 404
+        listing = client.get(f"{API}/datasources", headers=headers).json()
+        assert listing["total"] == 0
+
+    def test_other_users_cannot_reach_resources(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        owner = _login(client, "owner@example.com")
+        ds_id, table_id = _register_table(client, owner, source_db)
+        intruder = _login(client, "intruder@example.com")
+
+        ds = client.get(f"{API}/datasources/{ds_id}", headers=intruder)
+        assert ds.status_code == 404
+        for url in (
+            f"{API}/tables/{table_id}",
+            f"{API}/schema/{table_id}",
+            f"{API}/changes/table/{table_id}",
+        ):
+            assert client.get(url, headers=intruder).status_code == 403, url
+
+
+class TestSchemaDriftFlow:
+    def test_check_now_reports_changes_and_raises_alerts(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        _, table_id = _register_table(client, headers, source_db)
+        check_url = f"{API}/tables/{table_id}/check-now"
+
+        baseline = client.post(check_url, headers=headers)
+        assert baseline.status_code == 200, baseline.text
+        assert baseline.json()["changes_detected"] == 0
+
+        _run_sql(
+            source_db,
+            "ALTER TABLE orders DROP COLUMN note",
+            "ALTER TABLE orders ADD COLUMN currency TEXT",
+        )
+        drift = client.post(check_url, headers=headers)
+        assert drift.json()["changes_detected"] == 2
+
+        changes = client.get(f"{API}/changes", headers=headers).json()
+        assert {(c["change_type"], c["column_name"]) for c in changes} == {
+            ("removed", "note"),
+            ("added", "currency"),
+        }
+        summary = client.get(
+            f"{API}/changes/table/{table_id}/summary", headers=headers
+        ).json()
+        assert summary["total_changes"] == 2
+        assert summary["summary"]["removed"] == 1
+        assert summary["summary"]["added"] == 1
+
+        alerts = client.get(f"{API}/alerts", headers=headers).json()
+        assert alerts["total"] == alerts["unread_count"] == 2
+
+        marked = client.put(f"{API}/alerts/mark-all-read", headers=headers)
+        assert marked.json()["updated_count"] == 2
+        unread = client.get(f"{API}/alerts/unread-count", headers=headers).json()
+        assert unread["unread_count"] == 0
