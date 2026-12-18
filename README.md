@@ -87,6 +87,10 @@ Type names are normalised before comparing, so `character varying(255)`,
 `varchar` and `VARCHAR(50)` are treated as the same type and do not raise
 false alarms.
 
+## Architecture
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the snapshot, diff and alert flow.
+
 ## Tests
 
 ```bash
