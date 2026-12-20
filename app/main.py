@@ -48,10 +48,11 @@ app = FastAPI(
 
 # ── Middleware (applied in LIFO order — last added = outermost) ──────────────
 
-app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(ErrorHandlingMiddleware)
 app.add_middleware(TimingMiddleware)
 app.add_middleware(RequestIDMiddleware)
+# Outside ErrorHandling so error envelopes also carry the security headers.
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in _s.cors_origins.split(",")],
