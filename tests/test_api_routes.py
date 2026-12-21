@@ -5,16 +5,22 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 from collections.abc import AsyncGenerator, Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from jose import jwt  # type: ignore[import-untyped]
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.core.settings import get_settings
 from app.db import database
 from app.db.database import Base, get_db
 from app.main import app
+from app.services.auth_service import create_access_token, create_refresh_token
 
 API = "/api/v1"
 PASSWORD = "Sup3rSecret"
@@ -132,6 +138,67 @@ class TestAuthRoutes:
         assert client.get(f"{API}/datasources").status_code == 403
         bad = {"Authorization": "Bearer not-a-jwt"}
         assert client.get(f"{API}/datasources", headers=bad).status_code == 401
+
+
+class TestBearerTokenValidation:
+    """get_current_user must only accept well-formed, unexpired access tokens."""
+
+    @staticmethod
+    def _me(client: TestClient, token: str) -> Any:
+        return client.get(
+            f"{API}/auth/me", headers={"Authorization": f"Bearer {token}"}
+        )
+
+    @staticmethod
+    def _sign(**claims: Any) -> str:
+        settings = get_settings()
+        return str(
+            jwt.encode(claims, settings.secret_key, algorithm=settings.jwt_algorithm)
+        )
+
+    def test_refresh_token_is_not_accepted_as_access_token(
+        self, client: TestClient
+    ) -> None:
+        creds = {"email": "refresh@example.com", "password": PASSWORD}
+        client.post(f"{API}/auth/register", json=creds)
+        tokens = client.post(f"{API}/auth/login", json=creds).json()
+        me = client.get(
+            f"{API}/auth/me",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        ).json()
+        refresh = create_refresh_token(UUID(me["id"]))
+        resp = self._me(client, refresh)
+        assert resp.status_code == 401
+        assert "access token" in resp.text
+
+    def test_expired_access_token_is_rejected(self, client: TestClient) -> None:
+        token = create_access_token(uuid4(), expires=-1)
+        assert self._me(client, token).status_code == 401
+
+    def test_token_signed_with_another_key_is_rejected(
+        self, client: TestClient
+    ) -> None:
+        exp = datetime.now(timezone.utc) + timedelta(minutes=5)
+        forged = jwt.encode(
+            {"sub": str(uuid4()), "type": "access", "exp": exp},
+            "some-other-secret-key-of-32-chars!!",
+            algorithm=get_settings().jwt_algorithm,
+        )
+        assert self._me(client, forged).status_code == 401
+
+    def test_token_without_subject_is_rejected(self, client: TestClient) -> None:
+        exp = datetime.now(timezone.utc) + timedelta(minutes=5)
+        resp = self._me(client, self._sign(type="access", exp=exp))
+        assert resp.status_code == 401
+
+    def test_token_with_non_uuid_subject_is_rejected(self, client: TestClient) -> None:
+        exp = datetime.now(timezone.utc) + timedelta(minutes=5)
+        resp = self._me(client, self._sign(sub="not-a-uuid", type="access", exp=exp))
+        assert resp.status_code == 401
+
+    def test_valid_token_for_unknown_user_is_rejected(self, client: TestClient) -> None:
+        resp = self._me(client, create_access_token(uuid4()))
+        assert resp.status_code == 401
 
 
 class TestDataSourceRoutes:
