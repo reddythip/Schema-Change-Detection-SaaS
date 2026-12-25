@@ -284,3 +284,175 @@ class TestSchemaDriftFlow:
         assert marked.json()["updated_count"] == 2
         unread = client.get(f"{API}/alerts/unread-count", headers=headers).json()
         assert unread["unread_count"] == 0
+
+
+def _create_drift(client: TestClient, headers: dict[str, str], source_db: Path) -> str:
+    """Baseline the `orders` table, then drift it: one removal and one addition."""
+    _, table_id = _register_table(client, headers, source_db)
+    check_url = f"{API}/tables/{table_id}/check-now"
+    assert client.post(check_url, headers=headers).status_code == 200
+    _run_sql(
+        source_db,
+        "ALTER TABLE orders DROP COLUMN note",
+        "ALTER TABLE orders ADD COLUMN currency TEXT",
+    )
+    assert client.post(check_url, headers=headers).json()["changes_detected"] == 2
+    return table_id
+
+
+class TestChangeRoutes:
+    def test_change_type_filter_and_pagination(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        _create_drift(client, headers, source_db)
+
+        removed = client.get(
+            f"{API}/changes", headers=headers, params={"change_type": "removed"}
+        ).json()
+        assert [(c["change_type"], c["column_name"]) for c in removed] == [
+            ("removed", "note")
+        ]
+
+        page_one = client.get(
+            f"{API}/changes", headers=headers, params={"limit": 1}
+        ).json()
+        page_two = client.get(
+            f"{API}/changes", headers=headers, params={"limit": 1, "offset": 1}
+        ).json()
+        assert len(page_one) == len(page_two) == 1
+        assert page_one[0]["id"] != page_two[0]["id"]
+
+    def test_recent_respects_limit_and_time_window(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        _create_drift(client, headers, source_db)
+
+        recent = client.get(f"{API}/changes/recent", headers=headers)
+        assert len(recent.json()) == 2
+        limited = client.get(
+            f"{API}/changes/recent", headers=headers, params={"limit": 1}
+        )
+        assert len(limited.json()) == 1
+        # A zero-hour window starts "now", so everything already detected is outside it.
+        assert (
+            client.get(f"{API}/changes", headers=headers, params={"hours": 0}).json()
+            == []
+        )
+
+    def test_table_changes_and_summary(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        table_id = _create_drift(client, headers, source_db)
+
+        changes = client.get(f"{API}/changes/table/{table_id}", headers=headers)
+        assert changes.status_code == 200
+        assert len(changes.json()) == 2
+        summary = client.get(
+            f"{API}/changes/table/{table_id}/summary", headers=headers
+        ).json()
+        assert summary["table_name"] == "orders"
+        assert summary["summary"] == {
+            "added": 1,
+            "removed": 1,
+            "type_changed": 0,
+            "nullable_changed": 0,
+        }
+
+    def test_unknown_table_is_not_found(self, client: TestClient) -> None:
+        headers = _login(client, "owner@example.com")
+
+        for suffix in ("", "/summary"):
+            resp = client.get(f"{API}/changes/table/{uuid4()}{suffix}", headers=headers)
+            assert resp.status_code == 404, suffix
+
+    def test_changes_are_scoped_to_the_owner(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        owner = _login(client, "owner@example.com")
+        _create_drift(client, owner, source_db)
+        intruder = _login(client, "intruder@example.com")
+
+        assert client.get(f"{API}/changes", headers=intruder).json() == []
+        assert client.get(f"{API}/changes/recent", headers=intruder).json() == []
+
+
+class TestAlertRoutes:
+    def _alert_ids(self, client: TestClient, headers: dict[str, str]) -> list[str]:
+        items = client.get(f"{API}/alerts", headers=headers).json()["items"]
+        return [a["id"] for a in items]
+
+    def test_pagination_and_read_filters(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        _create_drift(client, headers, source_db)
+        first, second = self._alert_ids(client, headers)
+
+        page = client.get(
+            f"{API}/alerts", headers=headers, params={"limit": 1, "page": 1}
+        ).json()
+        assert len(page["items"]) == 1
+        assert page["total"] == 2
+        assert page["has_next"] is True
+        last = client.get(
+            f"{API}/alerts", headers=headers, params={"limit": 1, "page": 2}
+        ).json()
+        assert last["has_next"] is False
+
+        client.put(f"{API}/alerts/{first}", headers=headers, json={"is_read": True})
+        unread = client.get(
+            f"{API}/alerts", headers=headers, params={"is_read": "false"}
+        ).json()
+        read = client.get(
+            f"{API}/alerts", headers=headers, params={"is_read": "true"}
+        ).json()
+        assert [a["id"] for a in unread["items"]] == [second]
+        assert [a["id"] for a in read["items"]] == [first]
+
+    def test_mark_read_then_unread(self, client: TestClient, source_db: Path) -> None:
+        headers = _login(client, "owner@example.com")
+        _create_drift(client, headers, source_db)
+        alert_id = self._alert_ids(client, headers)[0]
+        url = f"{API}/alerts/{alert_id}"
+
+        read = client.put(url, headers=headers, json={"is_read": True}).json()
+        assert read["is_read"] is True
+
+        unread = client.put(url, headers=headers, json={"is_read": False}).json()
+        assert unread["is_read"] is False
+        count = client.get(f"{API}/alerts/unread-count", headers=headers).json()
+        assert count["unread_count"] == 2
+
+    def test_delete_alert(self, client: TestClient, source_db: Path) -> None:
+        headers = _login(client, "owner@example.com")
+        _create_drift(client, headers, source_db)
+        alert_id = self._alert_ids(client, headers)[0]
+
+        assert (
+            client.delete(f"{API}/alerts/{alert_id}", headers=headers).status_code
+            == 204
+        )
+
+        assert alert_id not in self._alert_ids(client, headers)
+        assert (
+            client.delete(f"{API}/alerts/{alert_id}", headers=headers).status_code
+            == 404
+        )
+
+    def test_other_users_alerts_are_not_reachable(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        owner = _login(client, "owner@example.com")
+        _create_drift(client, owner, source_db)
+        alert_id = self._alert_ids(client, owner)[0]
+        intruder = _login(client, "intruder@example.com")
+        url = f"{API}/alerts/{alert_id}"
+
+        assert client.get(f"{API}/alerts", headers=intruder).json()["total"] == 0
+        for body in ({"is_read": True}, {"is_read": False}):
+            assert client.put(url, headers=intruder, json=body).status_code == 404
+        assert client.delete(url, headers=intruder).status_code == 404
+        assert alert_id in self._alert_ids(client, owner)
