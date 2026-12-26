@@ -244,6 +244,175 @@ class TestDataSourceRoutes:
         ):
             assert client.get(url, headers=intruder).status_code == 403, url
 
+    @staticmethod
+    def _create(
+        client: TestClient, headers: dict[str, str], name: str, conn: str
+    ) -> Any:
+        return client.post(
+            f"{API}/datasources",
+            headers=headers,
+            json={"name": name, "type": "sqlite", "connection_string": conn},
+        )
+
+    def test_connection_string_is_encrypted_at_rest(
+        self, client: TestClient, source_db: Path, tmp_path: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        conn_str = f"sqlite:///{source_db.as_posix()}"
+        assert self._create(client, headers, "warehouse", conn_str).status_code == 201
+
+        conn = sqlite3.connect(tmp_path / "app.db")
+        try:
+            stored = conn.execute(
+                "SELECT connection_string FROM data_sources"
+            ).fetchone()
+        finally:
+            conn.close()
+
+        assert stored is not None
+        assert stored[0] != conn_str
+        assert str(source_db.name) not in stored[0]
+
+    def test_duplicate_name_conflicts_only_within_one_user(
+        self, client: TestClient
+    ) -> None:
+        owner = _login(client, "owner@example.com")
+        other = _login(client, "other@example.com")
+
+        assert (
+            self._create(client, owner, "warehouse", "sqlite:///a.db").status_code
+            == 201
+        )
+        dup = self._create(client, owner, "warehouse", "sqlite:///b.db")
+
+        assert dup.status_code == 409
+        assert dup.json()["error"]["code"] == "RESOURCE_CONFLICT"
+        assert (
+            self._create(client, other, "warehouse", "sqlite:///a.db").status_code
+            == 201
+        )
+
+    def test_name_can_be_reused_after_delete(self, client: TestClient) -> None:
+        headers = _login(client, "owner@example.com")
+        first = self._create(client, headers, "warehouse", "sqlite:///a.db").json()
+        client.delete(f"{API}/datasources/{first['id']}", headers=headers)
+
+        again = self._create(client, headers, "warehouse", "sqlite:///a.db")
+
+        assert again.status_code == 201
+
+    def test_invalid_payloads_are_rejected(self, client: TestClient) -> None:
+        headers = _login(client, "owner@example.com")
+        url = f"{API}/datasources"
+        good = {"name": "x", "type": "sqlite", "connection_string": "sqlite:///a.db"}
+
+        assert (
+            client.post(
+                url, headers=headers, json={**good, "type": "mysql"}
+            ).status_code
+            == 422
+        )
+        assert (
+            client.post(url, headers=headers, json={**good, "name": ""}).status_code
+            == 422
+        )
+        bad_conn = client.post(
+            url, headers=headers, json={**good, "connection_string": ""}
+        )
+        assert bad_conn.status_code == 422
+
+    def test_update_changes_only_the_given_fields(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        ds_id, _ = _register_table(client, headers, source_db)
+        url = f"{API}/datasources/{ds_id}"
+
+        renamed = client.put(url, headers=headers, json={"name": "renamed"})
+        assert renamed.status_code == 200
+        assert renamed.json()["name"] == "renamed"
+        assert renamed.json()["is_active"] is True
+
+        paused = client.put(url, headers=headers, json={"is_active": False})
+        assert paused.json()["is_active"] is False
+        assert paused.json()["name"] == "renamed"
+
+    def test_update_connection_string_is_used_by_connection_test(
+        self, client: TestClient, source_db: Path, tmp_path: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        ds_id, _ = _register_table(client, headers, source_db)
+        moved = tmp_path / "moved.db"
+        _run_sql(moved, "CREATE TABLE t (id INTEGER)")
+        url = f"{API}/datasources/{ds_id}"
+
+        resp = client.put(
+            url,
+            headers=headers,
+            json={"connection_string": f"sqlite:///{moved.as_posix()}"},
+        )
+        assert resp.status_code == 200
+        assert "connection_string" not in resp.json()
+        tested = client.post(f"{url}/test", headers=headers)
+
+        assert tested.json()["status"] == "connected"
+
+    def test_update_or_test_unknown_datasource_is_not_found(
+        self, client: TestClient
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        url = f"{API}/datasources/{uuid4()}"
+
+        assert client.put(url, headers=headers, json={"name": "x"}).status_code == 404
+        assert client.post(f"{url}/test", headers=headers).status_code == 404
+        assert client.delete(url, headers=headers).status_code == 404
+
+    def test_other_users_cannot_modify_a_datasource(
+        self, client: TestClient, source_db: Path
+    ) -> None:
+        owner = _login(client, "owner@example.com")
+        ds_id, _ = _register_table(client, owner, source_db)
+        intruder = _login(client, "intruder@example.com")
+        url = f"{API}/datasources/{ds_id}"
+
+        assert client.put(url, headers=intruder, json={"name": "x"}).status_code == 404
+        assert client.delete(url, headers=intruder).status_code == 404
+        assert client.post(f"{url}/test", headers=intruder).status_code == 404
+        assert client.get(url, headers=owner).json()["name"] == "warehouse"
+
+    def test_failed_connection_test_is_recorded(
+        self, client: TestClient, tmp_path: Path
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+        missing = tmp_path / "does-not-exist" / "nope.db"
+        created = self._create(
+            client, headers, "broken", f"sqlite:///{missing.as_posix()}"
+        )
+        ds_id = created.json()["id"]
+        assert created.json()["connection_status"] != "connected"
+
+        tested = client.post(f"{API}/datasources/{ds_id}/test", headers=headers)
+
+        assert tested.status_code == 200
+        assert tested.json()["status"] == "failed"
+        fetched = client.get(f"{API}/datasources/{ds_id}", headers=headers).json()
+        assert fetched["connection_status"] == "failed"
+        assert fetched["last_connected_at"] is not None
+
+    def test_listing_is_paginated_newest_first(self, client: TestClient) -> None:
+        headers = _login(client, "owner@example.com")
+        for i in range(3):
+            self._create(client, headers, f"ds-{i}", "sqlite:///a.db")
+
+        first = client.get(f"{API}/datasources?page=1&limit=2", headers=headers).json()
+        second = client.get(f"{API}/datasources?page=2&limit=2", headers=headers).json()
+
+        assert first["total"] == 3
+        assert first["has_next"] is True
+        assert [d["name"] for d in first["items"]] == ["ds-2", "ds-1"]
+        assert second["has_next"] is False
+        assert [d["name"] for d in second["items"]] == ["ds-0"]
+
 
 class TestSchemaDriftFlow:
     def test_check_now_reports_changes_and_raises_alerts(
