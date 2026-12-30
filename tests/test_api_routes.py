@@ -91,6 +91,51 @@ class TestAuthRoutes:
 
         assert resp.status_code == 401
 
+    def test_refresh_exchanges_refresh_token_for_working_access_token(
+        self, client: TestClient
+    ) -> None:
+        creds = {"email": "owner@example.com", "password": PASSWORD}
+        client.post(f"{API}/auth/register", json=creds)
+        tokens = client.post(f"{API}/auth/login", json=creds).json()
+
+        resp = client.post(
+            f"{API}/auth/refresh",
+            headers={"Authorization": f"Bearer {tokens['refresh_token']}"},
+        )
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["expires_in"] == get_settings().access_token_expire_minutes * 60
+        me = client.get(
+            f"{API}/auth/me",
+            headers={"Authorization": f"Bearer {body['access_token']}"},
+        )
+        assert me.status_code == 200
+        assert me.json()["email"] == "owner@example.com"
+
+    def test_refresh_rejects_access_token(self, client: TestClient) -> None:
+        headers = _login(client, "owner@example.com")
+
+        resp = client.post(f"{API}/auth/refresh", headers=headers)
+
+        assert resp.status_code == 401
+
+    def test_refresh_requires_a_bearer_token(self, client: TestClient) -> None:
+        assert client.post(f"{API}/auth/refresh").status_code == 403
+        bad = {"Authorization": "Bearer not-a-jwt"}
+        assert client.post(f"{API}/auth/refresh", headers=bad).status_code == 401
+
+    def test_logout_returns_confirmation_and_requires_auth(
+        self, client: TestClient
+    ) -> None:
+        headers = _login(client, "owner@example.com")
+
+        resp = client.post(f"{API}/auth/logout", headers=headers)
+
+        assert resp.status_code == 200
+        assert resp.json() == {"message": "Logged out successfully"}
+        assert client.post(f"{API}/auth/logout").status_code == 403
+
     def test_protected_route_requires_a_valid_token(self, client: TestClient) -> None:
         assert client.get(f"{API}/datasources").status_code == 403
         bad = {"Authorization": "Bearer not-a-jwt"}
