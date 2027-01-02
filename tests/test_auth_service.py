@@ -124,6 +124,39 @@ class TestCurrentUser:
             await get_current_user(credentials, db)
         db.scalar.assert_not_awaited()
 
+    @pytest.mark.asyncio
+    async def test_non_uuid_subject_is_rejected_without_db_lookup(self) -> None:
+        token = _sign({"sub": "not-a-uuid", "type": "access"})
+        credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+        db = _db(None)
+        with pytest.raises(AuthenticationError, match="Invalid token subject"):
+            await get_current_user(credentials, db)
+        db.scalar.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_missing_subject_is_rejected(self) -> None:
+        credentials = HTTPAuthorizationCredentials(
+            scheme="Bearer", credentials=_sign({"type": "access"})
+        )
+        with pytest.raises(AuthenticationError, match="Invalid token payload"):
+            await get_current_user(credentials, _db(None))
+
+    @pytest.mark.asyncio
+    async def test_unknown_or_inactive_user_is_rejected(self) -> None:
+        credentials = HTTPAuthorizationCredentials(
+            scheme="Bearer", credentials=create_access_token(uuid4())
+        )
+        with pytest.raises(AuthenticationError, match="not found or inactive"):
+            await get_current_user(credentials, _db(None))
+
+    @pytest.mark.asyncio
+    async def test_valid_access_token_returns_user(self) -> None:
+        user = User(email="a@example.com")
+        credentials = HTTPAuthorizationCredentials(
+            scheme="Bearer", credentials=create_access_token(uuid4())
+        )
+        assert await get_current_user(credentials, _db(user)) is user
+
 
 class TestRegisterUser:
     @pytest.mark.asyncio
